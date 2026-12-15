@@ -23,6 +23,7 @@ SSH_PUB_KEY_FILE="$HOME/.ssh/id_rsa.pub"
 RETRY_SECONDS=60            # wait between rounds (don't go much lower)
 COMPARTMENT_ID="${COMPARTMENT_ID:-}"   # blank = root compartment (tenancy)
 SUBNET_ID="${SUBNET_ID:-}"             # blank = first subnet found
+MAX_RUNTIME_MINUTES="${MAX_RUNTIME_MINUTES:-0}"   # 0 = run forever
 # ===========================================================================
 
 SHAPE="VM.Standard.A1.Flex"
@@ -70,7 +71,11 @@ IMAGE_ID=$(oci compute image list -c "$COMPARTMENT_ID" --all \
 [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "null" ]] && { echo "No $OS_NAME $OS_VERSION image found for $SHAPE. Change OS_NAME/OS_VERSION."; exit 1; }
 log "Image: $IMAGE_ID"
 
-# --- SSH key (generate one if missing) -------------------------------------
+# --- SSH key (from SSH_PUBLIC_KEY env, else file, else generate) -----------
+if [[ -n "${SSH_PUBLIC_KEY:-}" ]]; then
+  SSH_PUB_KEY_FILE="$(mktemp)"
+  printf '%s\n' "$SSH_PUBLIC_KEY" > "$SSH_PUB_KEY_FILE"
+fi
 if [[ ! -f "$SSH_PUB_KEY_FILE" ]]; then
   log "No SSH key at $SSH_PUB_KEY_FILE - generating one."
   mkdir -p "$(dirname "$SSH_PUB_KEY_FILE")"
@@ -85,7 +90,12 @@ log "Availability domains: ${ADS[*]}"
 
 # --- Retry loop -------------------------------------------------------------
 attempt=0
+START_TS=$(date +%s)
 while true; do
+  if [[ "$MAX_RUNTIME_MINUTES" -gt 0 && $(( $(date +%s) - START_TS )) -ge $(( MAX_RUNTIME_MINUTES * 60 )) ]]; then
+    log "Reached MAX_RUNTIME_MINUTES=$MAX_RUNTIME_MINUTES without capacity. Will try again next run."
+    exit 0
+  fi
   for AD in "${ADS[@]}"; do
     attempt=$((attempt+1))
     log "Attempt #$attempt in $AD ..."
