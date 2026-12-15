@@ -74,7 +74,12 @@ log "Image: $IMAGE_ID"
 # --- SSH key (from SSH_PUBLIC_KEY env, else file, else generate) -----------
 if [[ -n "${SSH_PUBLIC_KEY:-}" ]]; then
   SSH_PUB_KEY_FILE="$(mktemp)"
-  printf '%s\n' "$SSH_PUBLIC_KEY" > "$SSH_PUB_KEY_FILE"
+  printf '%s\n' "$SSH_PUBLIC_KEY" | tr -d '\r' | grep -E '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-)' | head -1 > "$SSH_PUB_KEY_FILE"
+  if [[ ! -s "$SSH_PUB_KEY_FILE" ]]; then
+    echo "SSH_PUBLIC_KEY secret is not a valid public key. It must be ONE line starting with 'ssh-rsa AAAA...'."
+    echo "On your Mac run:  cat ~/.ssh/id_rsa.pub | pbcopy   and paste that into the secret."
+    exit 1
+  fi
 fi
 if [[ ! -f "$SSH_PUB_KEY_FILE" ]]; then
   log "No SSH key at $SSH_PUB_KEY_FILE - generating one."
